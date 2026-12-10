@@ -1,0 +1,289 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no">
+<title>麻糬跳跳</title>
+<meta name="claude:search" content="麻糬跳跳是一款原創的垂直跳躍小遊戲：圓滾滾的麻糬會自動彈跳，玩家用方向鍵、點按螢幕左右兩側或傾斜手機控制移動，踩著竹片、飄雲、酥餅和彈簧一路往上跳。畫面是黃昏到星空的剪紙風天空，越跳越高天色越暗。屬於無盡跳躍平台遊戲類型。">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Baloo+2:wght@600;800&display=swap" rel="stylesheet">
+<style>
+/* VOICE: playful, warm, toy-like
+   IDEA: a paper-cut dusk sky, like a hand-made pop-up storybook
+   PICTURE: the game canvas itself, tall, in a rounded wooden-toy frame
+   COLOUR and TYPE: dusk coral to indigo night, mochi pink accent; Baloo 2 + system CJK
+   LAYOUT: modest title above, canvas centred, short controls line below */
+:root{color-scheme:light dark;--bg:light-dark(#f6d3c4,#1b1736);--ink:light-dark(#3a1f2b,#f4e6f0);--frame:light-dark(#7a3f52,#0e0b22)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 "Baloo 2","PingFang TC","Noto Sans TC","Microsoft JhengHei",system-ui,sans-serif;overflow:hidden;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;padding:10px;-webkit-user-select:none;user-select:none;touch-action:none}
+h1{margin:0;font-size:32px;line-height:1.05;font-weight:800;letter-spacing:.5px}
+h1 small{font-size:16px;font-weight:600;opacity:.7;margin-left:8px}
+.wrap{position:relative;border-radius:22px;padding:8px;background:var(--frame);box-shadow:0 14px 40px rgba(40,10,40,.35)}
+canvas{display:block;border-radius:16px;background:#f7b59b;touch-action:none}
+.hint{margin:0;font-size:14px;opacity:.8;text-align:center}
+#tilt{font:600 16px/1 inherit;font-family:inherit;min-height:44px;padding:0 18px;border:0;border-radius:22px;background:#ff6f91;color:#fff;cursor:pointer;box-shadow:0 4px 0 #c94a6c}
+#tilt:focus-visible{outline:3px solid var(--ink);outline-offset:2px}
+#tilt[hidden]{display:none}
+@media(max-height:520px){h1,.hint{display:none}}
+</style>
+</head>
+<body>
+<h1>麻糬跳跳<small>Mochi Hop</small></h1>
+<div class="wrap"><canvas id="c" aria-label="遊戲畫面"></canvas></div>
+<button id="tilt" type="button" hidden>開啟傾斜控制</button>
+<p class="hint" id="hint">電腦：← → 或 A D 移動，空白鍵暫停　手機：按住畫面左半邊或右半邊</p>
+<script>
+{
+const W=400,H=640;
+const cv=document.getElementById('c'),ctx=cv.getContext('2d');
+let scale=1;
+function fit(){
+  const vh=innerHeight-(innerHeight>520?(matchMedia("(pointer:coarse)").matches?180:120):30),vw=innerWidth-36;
+  scale=Math.min(vw/W,vh/H,1.4);
+  const dpr=devicePixelRatio||1;
+  cv.style.width=W*scale+'px';cv.style.height=H*scale+'px';
+  cv.width=Math.round(W*scale*dpr);cv.height=Math.round(H*scale*dpr);
+  ctx.setTransform(scale*dpr,0,0,scale*dpr,0,0);
+}
+addEventListener('resize',fit);fit();
+
+const G=1500,JUMP=-760,SPRING=-1250,ACC=2600,MAXV=380,FRIC=7;
+const PW=62,PH=13;
+let best=0;try{best=+localStorage.getItem('mochiHopBest')||0}catch(e){}
+let state='title',P,plats,camY,score,topY,parts,paused,shake,stars;
+
+stars=Array.from({length:70},()=>({x:Math.random()*W,y:Math.random()*H,r:Math.random()*1.6+.4,t:Math.random()*6}));
+
+function reset(){
+  P={x:W/2,y:H-120,vx:0,vy:JUMP,r:18,face:1,sq:0,blink:0};
+  plats=[];camY=0;score=0;parts=[];paused=false;shake=0;
+  addPlat(W/2-PW/2,H-60,'n');
+  topY=H-60;
+  while(topY>-H)gen();
+}
+function addPlat(x,y,t){plats.push({x,y,t,vx:t==='m'?(Math.random()<.5?-1:1)*(60+Math.random()*60+Math.min(score,4000)/40):0,broken:false,fall:0,spring:t==='n'&&Math.random()<.08,sp:0});}
+function gen(){
+  const d=Math.min(score/3000,1);
+  const gap=55+d*75+Math.random()*(25+d*20);
+  topY-=gap;
+  const x=Math.random()*(W-PW);
+  const r=Math.random();
+  addPlat(x,topY,r<.12+d*.3?'m':'n');
+  if(Math.random()<.18+d*.25){ // decoy biscuit, never needed to climb
+    let bx=Math.random()*(W-PW);
+    if(Math.abs(bx-x)<PW+10)bx=(x+W/2)%(W-PW);
+    addPlat(bx,topY+gap*.5,'b');
+  }
+}
+
+// audio
+let ac=null;
+function beep(f,d,type){
+  if(!ac)return;
+  try{const o=ac.createOscillator(),g=ac.createGain();o.type=type||'sine';o.frequency.setValueAtTime(f,ac.currentTime);o.frequency.exponentialRampToValueAtTime(f*1.8,ac.currentTime+d);g.gain.setValueAtTime(.08,ac.currentTime);g.gain.exponentialRampToValueAtTime(.001,ac.currentTime+d);o.connect(g).connect(ac.destination);o.start();o.stop(ac.currentTime+d);}catch(e){}
+}
+function initAudio(){if(ac)return;try{ac=new (window.AudioContext||window.webkitAudioContext)()}catch(e){}}
+
+// input
+const keys={};let touchDir=0;
+addEventListener('keydown',e=>{
+  keys[e.key.toLowerCase()]=true;
+  if(['arrowleft','arrowright',' ','arrowup','arrowdown'].includes(e.key.toLowerCase()))e.preventDefault();
+  if(e.key===' '||e.key==='Enter'){initAudio();if(state!=='play')start();else if(e.key===' ')paused=!paused;}
+});
+addEventListener('keyup',e=>{keys[e.key.toLowerCase()]=false});
+function ptr(e){const r=cv.getBoundingClientRect();return (e.clientX-r.left)<r.width/2?-1:1}
+const active=new Map();
+cv.addEventListener('pointerdown',e=>{
+  initAudio();
+  if(state!=='play'){start();return}
+  if(paused){paused=false;return}
+  active.set(e.pointerId,ptr(e));upd();cv.setPointerCapture(e.pointerId);
+});
+cv.addEventListener('pointermove',e=>{if(active.has(e.pointerId)){active.set(e.pointerId,ptr(e));upd()}});
+['pointerup','pointercancel'].forEach(n=>cv.addEventListener(n,e=>{active.delete(e.pointerId);upd()}));
+function upd(){let s=0;active.forEach(v=>s+=v);touchDir=Math.sign(s)}
+document.addEventListener('visibilitychange',()=>{if(document.hidden&&state==='play')paused=true});
+
+function start(){reset();state='play';}
+
+// tilt (device orientation). Works where the browser allows motion sensors: HTTPS pages opened directly, not inside embedded frames.
+let tilt=null,tiltOn=false;
+const tb=document.getElementById('tilt'),hint=document.getElementById('hint');
+if(matchMedia('(pointer:coarse)').matches&&'DeviceOrientationEvent' in window)tb.hidden=false;
+function onOri(e){
+  if(e.gamma==null)return;
+  const a=(screen.orientation&&screen.orientation.angle)||window.orientation||0;
+  let v=e.gamma;if(a===90)v=e.beta;else if(a===-90||a===270)v=-e.beta;else if(a===180)v=-e.gamma;
+  tilt=v;
+  if(!tiltOn){tiltOn=true;tb.textContent='傾斜控制：開';hint.textContent='手機往左右傾斜就能移動，按住畫面左右也還是可以';}
+}
+tb.addEventListener('click',async()=>{
+  initAudio();
+  if(tiltOn){tiltOn=false;tilt=null;removeEventListener('deviceorientation',onOri);tb.textContent='開啟傾斜控制';return}
+  try{
+    if(typeof DeviceOrientationEvent.requestPermission==='function'){
+      const r=await DeviceOrientationEvent.requestPermission();
+      if(r!=='granted')throw 0;
+    }
+    addEventListener('deviceorientation',onOri);
+    setTimeout(()=>{if(!tiltOn){removeEventListener('deviceorientation',onOri);tb.textContent='這裡讀不到感測器';hint.textContent='這個頁面被瀏覽器擋住動作感測器，請改用按住畫面左右半邊';}},1500);
+  }catch(e){tb.textContent='這裡讀不到感測器';hint.textContent='瀏覽器沒有給感測器權限，請改用按住畫面左右半邊';}
+});
+
+function burst(x,y,c,n){for(let i=0;i<n;i++)parts.push({x,y,vx:(Math.random()-.5)*260,vy:-Math.random()*220,l:.6,c});}
+
+function update(dt){
+  stars.forEach(s=>s.t+=dt);
+  if(state!=='play'||paused)return;
+  let dir=touchDir;
+  if(keys['arrowleft']||keys['a'])dir=-1;
+  if(keys['arrowright']||keys['d'])dir=1;
+  if(tiltOn&&tilt!=null&&!dir&&!touchDir){
+    const t=Math.max(-1,Math.min(1,(Math.abs(tilt)<3?0:tilt)/25));
+    P.vx+=(t*MAXV-P.vx)*Math.min(1,10*dt);if(t)P.face=Math.sign(t);
+  }else if(dir){P.vx+=dir*ACC*dt;P.face=dir}else P.vx-=P.vx*Math.min(1,FRIC*dt);
+  P.vx=Math.max(-MAXV,Math.min(MAXV,P.vx));
+  const prevB=P.y+P.r;
+  P.vy+=G*dt;P.x+=P.vx*dt;P.y+=P.vy*dt;
+  if(P.x<-P.r)P.x+=W+P.r*2;if(P.x>W+P.r)P.x-=W+P.r*2;
+  P.sq*=Math.pow(.002,dt);
+  P.blink-=dt;if(P.blink<-3)P.blink=.15;
+  for(const p of plats){
+    if(p.t==='m'){p.x+=p.vx*dt;if(p.x<0){p.x=0;p.vx*=-1}if(p.x>W-PW){p.x=W-PW;p.vx*=-1}}
+    if(p.broken){p.fall+=900*dt;p.y+=p.fall*dt}
+    if(p.sp>0)p.sp-=dt;
+    if(P.vy>0&&!p.broken&&prevB<=p.y+4&&P.y+P.r>=p.y&&P.x+P.r*.7>p.x&&P.x-P.r*.7<p.x+PW){
+      if(p.t==='b'){p.broken=true;burst(P.x,p.y,'#d9a066',8);beep(160,.15,'square');continue}
+      P.y=p.y-P.r;
+      if(p.spring&&P.x>p.x+PW/2-14&&P.x<p.x+PW/2+14){P.vy=SPRING;p.sp=.25;beep(500,.25,'triangle');burst(P.x,p.y,'#fff6a8',12)}
+      else{P.vy=JUMP;beep(330,.12)}
+      P.sq=1;
+    }
+  }
+  const target=P.y-H*.42;
+  if(target<camY)camY=target;
+  score=Math.max(score,Math.round((H-120-P.y)/6));
+  while(topY>camY-60)gen();
+  plats=plats.filter(p=>p.y<camY+H+80);
+  parts.forEach(q=>{q.vy+=900*dt;q.x+=q.vx*dt;q.y+=q.vy*dt;q.l-=dt});
+  parts=parts.filter(q=>q.l>0);
+  if(P.y-P.r>camY+H){
+    state='over';shake=.4;beep(200,.5,'sawtooth');
+    if(score>best){best=score;try{localStorage.setItem('mochiHopBest',best)}catch(e){}}
+  }
+}
+
+// drawing helpers
+function rr(x,y,w,h,r){ctx.beginPath();ctx.roundRect?ctx.roundRect(x,y,w,h,r):ctx.rect(x,y,w,h)}
+function lerp(a,b,t){return a+(b-a)*t}
+function mix(c1,c2,t){const a=c1.match(/\w\w/g).map(h=>parseInt(h,16)),b=c2.match(/\w\w/g).map(h=>parseInt(h,16));return 'rgb('+a.map((v,i)=>Math.round(lerp(v,b[i],t))).join(',')+')'}
+const SKY=[['f9c59a','f48f8f'],['c27aa8','6b4f9e'],['3b3478','1b1740'],['15122e','06050f']];
+function sky(){
+  const h=Math.min(score/4000,.999)*(SKY.length-1),i=Math.floor(h),t=h-i;
+  const top=mix(SKY[i][1],SKY[Math.min(i+1,3)][1],t),bot=mix(SKY[i][0],SKY[Math.min(i+1,3)][0],t);
+  const g=ctx.createLinearGradient(0,0,0,H);g.addColorStop(0,top);g.addColorStop(1,bot);
+  ctx.fillStyle=g;ctx.fillRect(0,0,W,H);
+  const night=Math.min(1,score/5000);
+  if(night>.05)stars.forEach(s=>{ctx.globalAlpha=night*(.5+.5*Math.sin(s.t*2))*.9;ctx.fillStyle='#fff';ctx.beginPath();ctx.arc(s.x,(s.y-camY*.05)%H+(s.y-camY*.05<0?H:0),s.r,0,7);ctx.fill()});
+  ctx.globalAlpha=1;
+  // paper-cut hills, parallax
+  const layers=[[.15,'rgba(120,60,110,.35)',90,40],[.3,'rgba(90,40,90,.45)',60,28]];
+  layers.forEach(([pf,c,base,amp],k)=>{
+    const oy=H-base+(-camY)*pf;
+    if(oy>H+amp)return;
+    ctx.fillStyle=c;ctx.beginPath();ctx.moveTo(0,H);
+    for(let x=0;x<=W;x+=20)ctx.lineTo(x,oy-Math.sin(x/(55+k*20)+k)*amp-Math.sin(x/23)*6);
+    ctx.lineTo(W,H);ctx.fill();
+  });
+  // drifting clouds
+  ctx.fillStyle='rgba(255,255,255,.18)';
+  for(let i=0;i<5;i++){const y=((i*170-camY*.25)%(H+120)+H+120)%(H+120)-60,x=(i*97+performance.now()*.008*(i%2?1:-1))%(W+120);const xx=(x+W+120)%(W+120)-60;ctx.beginPath();ctx.ellipse(xx,y,46,14,0,0,7);ctx.ellipse(xx+22,y-8,26,12,0,0,7);ctx.fill()}
+}
+function plat(p){
+  const y=p.y-camY,x=p.x;
+  if(y<-30||y>H+30)return;
+  ctx.save();
+  if(p.broken){ctx.translate(x+PW/2,y);ctx.rotate(Math.min(p.fall/1200,.6));ctx.globalAlpha=Math.max(0,1-p.fall/900);ctx.translate(-x-PW/2,-y)}
+  ctx.fillStyle='rgba(40,10,40,.25)';rr(x+3,y+5,PW,PH,7);ctx.fill();
+  if(p.t==='n'){
+    ctx.fillStyle='#5fae5a';rr(x,y,PW,PH,7);ctx.fill();
+    ctx.fillStyle='#8fd27a';rr(x+3,y+2,PW-6,4,3);ctx.fill();
+    ctx.strokeStyle='#3d7d3c';ctx.lineWidth=2;[PW*.33,PW*.66].forEach(o=>{ctx.beginPath();ctx.moveTo(x+o,y+2);ctx.lineTo(x+o,y+PH-2);ctx.stroke()});
+  }else if(p.t==='m'){
+    ctx.fillStyle='#e9f3ff';ctx.beginPath();ctx.ellipse(x+PW/2,y+7,PW/2,8,0,0,7);ctx.ellipse(x+PW*.32,y+2,13,9,0,0,7);ctx.ellipse(x+PW*.66,y+1,15,10,0,0,7);ctx.fill();
+    ctx.fillStyle='#9cc4f2';ctx.beginPath();ctx.ellipse(x+PW/2,y+11,PW/2-4,3,0,0,7);ctx.fill();
+  }else{
+    ctx.fillStyle='#d9a066';rr(x,y,PW,PH,4);ctx.fill();
+    ctx.fillStyle='#8a5a2b';for(let i=0;i<5;i++){ctx.beginPath();ctx.arc(x+8+i*11.5,y+6.5,1.6,0,7);ctx.fill()}
+    ctx.strokeStyle='#7a4a1e';ctx.lineWidth=1.5;ctx.beginPath();ctx.moveTo(x+PW*.45,y);ctx.lineTo(x+PW*.52,y+6);ctx.lineTo(x+PW*.47,y+PH);ctx.stroke();
+  }
+  if(p.spring){
+    const cx=x+PW/2,c=p.sp>0?14:7;
+    ctx.strokeStyle='#c9c9d6';ctx.lineWidth=3;ctx.beginPath();
+    for(let i=0;i<=4;i++)ctx.lineTo(cx+(i%2?6:-6),y-i*c/4);ctx.stroke();
+    ctx.fillStyle='#ff6f91';rr(cx-11,y-c-4,22,5,2);ctx.fill();
+  }
+  ctx.restore();
+}
+function mochi(){
+  const x=P.x,y=P.y-camY,r=P.r;
+  const st=P.sq*.35,sv=Math.max(-.15,Math.min(.15,-P.vy/5000));
+  const sx=1+st-sv,sy=1-st+sv;
+  ctx.save();ctx.translate(x,y+r*(1-sy));ctx.scale(sx,sy);
+  ctx.fillStyle='rgba(40,10,40,.2)';ctx.beginPath();ctx.ellipse(3,r-2,r,r*.35,0,0,7);ctx.fill();
+  const g=ctx.createRadialGradient(-6,-8,3,0,0,r*1.2);g.addColorStop(0,'#fff');g.addColorStop(.6,'#ffe1ea');g.addColorStop(1,'#f5aac0');
+  ctx.fillStyle=g;ctx.beginPath();ctx.moveTo(-r,r*.55);
+  ctx.bezierCurveTo(-r*1.15,-r*.9,r*1.15,-r*.9,r,r*.55);ctx.quadraticCurveTo(0,r*1.05,-r,r*.55);ctx.fill();
+  // leaf on top
+  ctx.fillStyle='#6cbf5c';ctx.beginPath();ctx.ellipse(2,-r*.78,7,3.5,-.5,0,7);ctx.fill();
+  const f=P.face*3;
+  ctx.fillStyle='#3a1f2b';
+  if(P.blink>0){ctx.fillRect(-7+f,-1,5,1.8);ctx.fillRect(4+f,-1,5,1.8)}
+  else{ctx.beginPath();ctx.ellipse(-5+f,0,2.6,3.4,0,0,7);ctx.ellipse(6+f,0,2.6,3.4,0,0,7);ctx.fill();
+    ctx.fillStyle='#fff';ctx.beginPath();ctx.arc(-4.2+f,-1.2,1,0,7);ctx.arc(6.8+f,-1.2,1,0,7);ctx.fill()}
+  ctx.fillStyle='rgba(255,110,140,.55)';ctx.beginPath();ctx.ellipse(-11+f,6,4,2.4,0,0,7);ctx.ellipse(12+f,6,4,2.4,0,0,7);ctx.fill();
+  ctx.strokeStyle='#3a1f2b';ctx.lineWidth=1.6;ctx.beginPath();ctx.arc(.5+f,4,2.5,.2,Math.PI-.2);ctx.stroke();
+  ctx.restore();
+}
+function text(s,x,y,size,col,align){ctx.font=`800 ${size}px "Baloo 2","PingFang TC","Noto Sans TC",sans-serif`;ctx.textAlign=align||'center';ctx.fillStyle='rgba(40,10,40,.35)';ctx.fillText(s,x+2,y+2);ctx.fillStyle=col||'#fff';ctx.fillText(s,x,y)}
+function panel(){ctx.fillStyle='rgba(30,15,45,.55)';rr(40,180,W-80,260,24);ctx.fill()}
+
+function draw(){
+  ctx.save();
+  if(shake>0){ctx.translate((Math.random()-.5)*10*shake,(Math.random()-.5)*10*shake)}
+  sky();
+  if(state==='title'){
+    camY=0;plats||(reset());
+    plats.forEach(plat);
+    P.y=H-120+Math.sin(performance.now()/200)*-40-40;mochi();
+    panel();text('麻糬跳跳',W/2,250,48);text('一路往上跳，別掉下去！',W/2,295,20,'#ffe1ea');
+    text('按空白鍵或點一下開始',W/2,350,20,'#fff6a8');
+    if(best)text('最高紀錄 '+best,W/2,400,18,'#ffe1ea');
+  }else{
+    plats.forEach(plat);
+    parts.forEach(q=>{ctx.globalAlpha=Math.max(0,q.l/.6);ctx.fillStyle=q.c;ctx.fillRect(q.x-2,q.y-camY-2,4,4)});ctx.globalAlpha=1;
+    if(state==='play')mochi();
+    text(String(score),18,42,32,'#fff','left');
+    text('最高 '+Math.max(best,score),W-18,38,16,'#ffe1ea','right');
+    if(paused){panel();text('暫停中',W/2,300,40);text('按空白鍵或點一下繼續',W/2,350,18,'#fff6a8')}
+    if(state==='over'){panel();text('掉下去了！',W/2,245,40);text('分數 '+score,W/2,300,30,'#fff6a8');
+      text(score>=best&&score>0?'新紀錄！':'最高紀錄 '+best,W/2,340,20,'#ffe1ea');text('按空白鍵或點一下再玩',W/2,395,18,'#fff')}
+  }
+  ctx.restore();
+}
+
+let last=performance.now();
+function loop(now){
+  const dt=Math.min(.033,(now-last)/1000);last=now;
+  if(shake>0)shake-=dt;
+  update(dt);draw();requestAnimationFrame(loop);
+}
+reset();
+requestAnimationFrame(loop);
+}
+</script>
+</body>
+</html>
