@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no">
 <title>麻糬跳跳</title>
-<meta name="claude:search" content="麻糬跳跳是一款原創的垂直跳躍小遊戲：圓滾滾的麻糬會自動彈跳，玩家用方向鍵、點按螢幕左右兩側或傾斜手機控制移動，踩著竹片、飄雲、酥餅和彈簧一路往上跳。畫面是黃昏到星空的剪紙風天空，越跳越高天色越暗。屬於無盡跳躍平台遊戲類型。">
+<meta name="claude:search" content="麻糬跳跳是一款原創的垂直跳躍小遊戲：圓滾滾的麻糬會自動彈跳，玩家用方向鍵、點按螢幕左右兩側或傾斜手機控制移動，閃過刺栗子、踩扁烏雲怪，踩著竹片、飄雲、酥餅和彈簧一路往上跳。畫面是黃昏到星空的剪紙風天空，越跳越高天色越暗。屬於無盡跳躍平台遊戲類型。">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Baloo+2:wght@600;800&display=swap" rel="stylesheet">
 <style>
@@ -49,16 +49,16 @@ function fit(){
 }
 addEventListener('resize',fit);fit();
 
-const G=1500,JUMP=-760,SPRING=-1250,ACC=2600,MAXV=380,FRIC=7;
+const G=1500,JUMP=-760,SPRING=-1250,ACC=3600,MAXV=430,FRIC=9;
 const PW=62,PH=13;
 let best=0;try{best=+localStorage.getItem('mochiHopBest')||0}catch(e){}
-let state='title',P,plats,camY,score,topY,parts,paused,shake,stars;
+let state='title',P,plats,camY,score,topY,parts,paused,shake,stars,mons,lastMon,bonus=0;
 
 stars=Array.from({length:70},()=>({x:Math.random()*W,y:Math.random()*H,r:Math.random()*1.6+.4,t:Math.random()*6}));
 
 function reset(){
-  P={x:W/2,y:H-120,vx:0,vy:JUMP,r:18,face:1,sq:0,blink:0};
-  plats=[];camY=0;score=0;parts=[];paused=false;shake=0;
+  P={x:W/2,y:H-120,vx:0,vy:JUMP,r:18,face:1,sq:0,blink:0,dead:false};
+  plats=[];mons=[];lastMon=-200;bonus=0;camY=0;score=0;parts=[];paused=false;shake=0;
   addPlat(W/2-PW/2,H-60,'n');
   topY=H-60;
   while(topY>-H)gen();
@@ -71,6 +71,11 @@ function gen(){
   const x=Math.random()*(W-PW);
   const r=Math.random();
   addPlat(x,topY,r<.12+d*.3?'m':'n');
+  if(score>250&&lastMon-topY>380&&Math.random()<.07+d*.1){
+    lastMon=topY;
+    const mx=Math.max(30,Math.min(W-30,(x+PW/2+W/2)%W));
+    mons.push({x:mx,y:topY-gap*.5,bx:mx,t:Math.random()<.6?'cloud':'nut',ph:Math.random()*6,dead:false,vy:0});
+  }
   if(Math.random()<.18+d*.25){ // decoy biscuit, never needed to climb
     let bx=Math.random()*(W-PW);
     if(Math.abs(bx-x)<PW+10)bx=(x+W/2)%(W-PW);
@@ -141,10 +146,10 @@ function update(dt){
   let dir=touchDir;
   if(keys['arrowleft']||keys['a'])dir=-1;
   if(keys['arrowright']||keys['d'])dir=1;
-  if(tiltOn&&tilt!=null&&!dir&&!touchDir){
-    const t=Math.max(-1,Math.min(1,(Math.abs(tilt)<3?0:tilt)/25));
-    P.vx+=(t*MAXV-P.vx)*Math.min(1,10*dt);if(t)P.face=Math.sign(t);
-  }else if(dir){P.vx+=dir*ACC*dt;P.face=dir}else P.vx-=P.vx*Math.min(1,FRIC*dt);
+  if(tiltOn&&tilt!=null&&!dir&&!P.dead){
+    const t=Math.max(-1,Math.min(1,(Math.abs(tilt)<1.5?0:tilt)/12));
+    P.vx+=(t*MAXV-P.vx)*Math.min(1,20*dt);if(t)P.face=Math.sign(t);
+  }else if(P.dead){}else if(dir){P.vx+=dir*ACC*dt;P.face=dir}else P.vx-=P.vx*Math.min(1,FRIC*dt);
   P.vx=Math.max(-MAXV,Math.min(MAXV,P.vx));
   const prevB=P.y+P.r;
   P.vy+=G*dt;P.x+=P.vx*dt;P.y+=P.vy*dt;
@@ -155,7 +160,7 @@ function update(dt){
     if(p.t==='m'){p.x+=p.vx*dt;if(p.x<0){p.x=0;p.vx*=-1}if(p.x>W-PW){p.x=W-PW;p.vx*=-1}}
     if(p.broken){p.fall+=900*dt;p.y+=p.fall*dt}
     if(p.sp>0)p.sp-=dt;
-    if(P.vy>0&&!p.broken&&prevB<=p.y+4&&P.y+P.r>=p.y&&P.x+P.r*.7>p.x&&P.x-P.r*.7<p.x+PW){
+    if(!P.dead&&P.vy>0&&!p.broken&&prevB<=p.y+4&&P.y+P.r>=p.y&&P.x+P.r*.7>p.x&&P.x-P.r*.7<p.x+PW){
       if(p.t==='b'){p.broken=true;burst(P.x,p.y,'#d9a066',8);beep(160,.15,'square');continue}
       P.y=p.y-P.r;
       if(p.spring&&P.x>p.x+PW/2-14&&P.x<p.x+PW/2+14){P.vy=SPRING;p.sp=.25;beep(500,.25,'triangle');burst(P.x,p.y,'#fff6a8',12)}
@@ -163,9 +168,22 @@ function update(dt){
       P.sq=1;
     }
   }
+  for(const m of mons){
+    m.ph+=dt;
+    if(m.dead){m.vy+=G*dt;m.y+=m.vy*dt;continue}
+    if(m.t==='cloud')m.x=m.bx+Math.sin(m.ph*1.3)*Math.max(0,Math.min(110,m.bx-24,W-24-m.bx));
+    const my=m.y+Math.sin(m.ph*3)*4,mr=m.t==='cloud'?24:17;
+    if(P.dead)continue;
+    const dx=P.x-m.x,dy=P.y-my;
+    if(dx*dx+dy*dy<(mr+P.r-4)**2){
+      if(m.t==='cloud'&&P.vy>0&&prevB<my){m.dead=true;m.vy=-200;P.vy=JUMP*1.1;P.sq=1;burst(m.x,my,'#8a86b8',14);beep(620,.2,'triangle');bonus+=50}
+      else{P.dead=true;P.vy=Math.max(P.vy,0)+120;P.vx*=.3;shake=.35;burst(P.x,P.y,'#ffe1ea',16);beep(140,.4,'sawtooth')}
+    }
+  }
+  mons=mons.filter(m=>m.y<camY+H+100);
   const target=P.y-H*.42;
   if(target<camY)camY=target;
-  score=Math.max(score,Math.round((H-120-P.y)/6));
+  score=Math.max(score,Math.round((H-120-P.y)/6)+bonus);
   while(topY>camY-60)gen();
   plats=plats.filter(p=>p.y<camY+H+80);
   parts.forEach(q=>{q.vy+=900*dt;q.x+=q.vx*dt;q.y+=q.vy*dt;q.l-=dt});
@@ -241,11 +259,35 @@ function mochi(){
   ctx.fillStyle='#6cbf5c';ctx.beginPath();ctx.ellipse(2,-r*.78,7,3.5,-.5,0,7);ctx.fill();
   const f=P.face*3;
   ctx.fillStyle='#3a1f2b';
-  if(P.blink>0){ctx.fillRect(-7+f,-1,5,1.8);ctx.fillRect(4+f,-1,5,1.8)}
+  if(P.dead){ctx.lineWidth=1.8;ctx.strokeStyle='#3a1f2b';[[-5+f,0],[6+f,0]].forEach(([a,b])=>{ctx.beginPath();ctx.moveTo(a-3,b-3);ctx.lineTo(a+3,b+3);ctx.moveTo(a+3,b-3);ctx.lineTo(a-3,b+3);ctx.stroke()})}
+  else if(P.blink>0){ctx.fillRect(-7+f,-1,5,1.8);ctx.fillRect(4+f,-1,5,1.8)}
   else{ctx.beginPath();ctx.ellipse(-5+f,0,2.6,3.4,0,0,7);ctx.ellipse(6+f,0,2.6,3.4,0,0,7);ctx.fill();
     ctx.fillStyle='#fff';ctx.beginPath();ctx.arc(-4.2+f,-1.2,1,0,7);ctx.arc(6.8+f,-1.2,1,0,7);ctx.fill()}
   ctx.fillStyle='rgba(255,110,140,.55)';ctx.beginPath();ctx.ellipse(-11+f,6,4,2.4,0,0,7);ctx.ellipse(12+f,6,4,2.4,0,0,7);ctx.fill();
   ctx.strokeStyle='#3a1f2b';ctx.lineWidth=1.6;ctx.beginPath();ctx.arc(.5+f,4,2.5,.2,Math.PI-.2);ctx.stroke();
+  ctx.restore();
+}
+function monster(m){
+  const x=m.x,y=m.y+Math.sin(m.ph*3)*4-camY;
+  if(y<-40||y>H+40)return;
+  ctx.save();ctx.translate(x,y);if(m.dead)ctx.rotate(m.ph*6);
+  if(m.t==='cloud'){
+    ctx.fillStyle='rgba(20,10,40,.25)';ctx.beginPath();ctx.ellipse(3,20,24,6,0,0,7);ctx.fill();
+    ctx.fillStyle='#6e6a9c';ctx.beginPath();ctx.ellipse(0,4,26,15,0,0,7);ctx.ellipse(-12,-6,13,12,0,0,7);ctx.ellipse(8,-9,15,14,0,0,7);ctx.fill();
+    ctx.fillStyle='#8f8bc0';ctx.beginPath();ctx.ellipse(4,-14,8,4,0,0,7);ctx.fill();
+    ctx.strokeStyle='#ffe066';ctx.lineWidth=2.5;ctx.beginPath();ctx.moveTo(-6,18);ctx.lineTo(-10,26);ctx.lineTo(-4,25);ctx.lineTo(-8,34);ctx.stroke();
+    ctx.fillStyle='#1e1533';ctx.beginPath();ctx.ellipse(-8,1,3,4,0,0,7);ctx.ellipse(8,1,3,4,0,0,7);ctx.fill();
+    ctx.strokeStyle='#1e1533';ctx.lineWidth=2;ctx.beginPath();ctx.moveTo(-13,-5);ctx.lineTo(-4,-2);ctx.moveTo(13,-5);ctx.lineTo(4,-2);ctx.stroke();
+    ctx.beginPath();ctx.arc(0,12,4,Math.PI+.3,-.3);ctx.stroke();
+  }else{
+    ctx.fillStyle='#5a2e1a';
+    for(let i=0;i<12;i++){const a=i/12*Math.PI*2+m.ph;ctx.beginPath();ctx.moveTo(Math.cos(a-.25)*13,Math.sin(a-.25)*13);ctx.lineTo(Math.cos(a)*24,Math.sin(a)*24);ctx.lineTo(Math.cos(a+.25)*13,Math.sin(a+.25)*13);ctx.fill()}
+    const g=ctx.createRadialGradient(-4,-5,2,0,0,16);g.addColorStop(0,'#c47a45');g.addColorStop(1,'#7a3f1e');
+    ctx.fillStyle=g;ctx.beginPath();ctx.arc(0,0,15,0,7);ctx.fill();
+    ctx.fillStyle='#fff';ctx.beginPath();ctx.arc(-5,-1,4,0,7);ctx.arc(5,-1,4,0,7);ctx.fill();
+    ctx.fillStyle='#1e1533';ctx.beginPath();ctx.arc(-4,0,2,0,7);ctx.arc(6,0,2,0,7);ctx.fill();
+    ctx.fillRect(-5,7,10,2);
+  }
   ctx.restore();
 }
 function text(s,x,y,size,col,align){ctx.font=`800 ${size}px "Baloo 2","PingFang TC","Noto Sans TC",sans-serif`;ctx.textAlign=align||'center';ctx.fillStyle='rgba(40,10,40,.35)';ctx.fillText(s,x+2,y+2);ctx.fillStyle=col||'#fff';ctx.fillText(s,x,y)}
@@ -259,17 +301,18 @@ function draw(){
     camY=0;plats||(reset());
     plats.forEach(plat);
     P.y=H-120+Math.sin(performance.now()/200)*-40-40;mochi();
-    panel();text('麻糬跳跳',W/2,250,48);text('一路往上跳，別掉下去！',W/2,295,20,'#ffe1ea');
-    text('按空白鍵或點一下開始',W/2,350,20,'#fff6a8');
+    panel();text('麻糬跳跳',W/2,250,48);text('一路往上跳，別掉下去！',W/2,290,20,'#ffe1ea');text('烏雲怪可以踩，刺栗子不能碰',W/2,318,16,'#ffe1ea');
+    text('按空白鍵或點一下開始',W/2,360,20,'#fff6a8');
     if(best)text('最高紀錄 '+best,W/2,400,18,'#ffe1ea');
   }else{
     plats.forEach(plat);
     parts.forEach(q=>{ctx.globalAlpha=Math.max(0,q.l/.6);ctx.fillStyle=q.c;ctx.fillRect(q.x-2,q.y-camY-2,4,4)});ctx.globalAlpha=1;
+    mons.forEach(monster);
     if(state==='play')mochi();
     text(String(score),18,42,32,'#fff','left');
     text('最高 '+Math.max(best,score),W-18,38,16,'#ffe1ea','right');
     if(paused){panel();text('暫停中',W/2,300,40);text('按空白鍵或點一下繼續',W/2,350,18,'#fff6a8')}
-    if(state==='over'){panel();text('掉下去了！',W/2,245,40);text('分數 '+score,W/2,300,30,'#fff6a8');
+    if(state==='over'){panel();text(P.dead?'被怪物打到了！':'掉下去了！',W/2,245,40);text('分數 '+score,W/2,300,30,'#fff6a8');
       text(score>=best&&score>0?'新紀錄！':'最高紀錄 '+best,W/2,340,20,'#ffe1ea');text('按空白鍵或點一下再玩',W/2,395,18,'#fff')}
   }
   ctx.restore();
